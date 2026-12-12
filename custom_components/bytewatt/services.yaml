@@ -323,3 +323,36 @@ update_grid_feedin_slot:
       required: false
       selector:
         text:
+
+set_force_charge:
+  name: Set Instant Force Charge
+  description: >-
+    Start or stop instant forced grid charging immediately. This bypasses
+    the staged Submit Settings workflow and does not change the charging
+    schedule.
+  fields:
+    enabled:
+      name: Enabled
+      description: True to start force charging now, false to stop it.
+      required: true
+      example: true
+      selector:
+        boolean:
+    limit_percent:
+      name: Charge Limit (%)
+      description: Optional SOC limit (0-100) to charge to when starting.
+      required: false
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    entry_id:
+      name: Integration ID
+      description: Required only if multiple accounts are configured.
+      example: "abcdef1234"
+      required: false
+      selector:
+        text:

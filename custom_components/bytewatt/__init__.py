@@ -62,6 +62,9 @@ from .const import (
     SERVICE_SET_GRID_FEEDIN_ENABLED,
     SERVICE_SET_GRID_FEEDIN_CUTOFF_SOC,
     SERVICE_UPDATE_GRID_FEEDIN_SLOT,
+    SERVICE_SET_FORCE_CHARGE,
+    ATTR_FORCE_CHARGE_ENABLED,
+    ATTR_FORCE_CHARGE_LIMIT,
     ATTR_FEEDIN_ENABLED,
     ATTR_FEEDIN_CUTOFF_SOC,
     ATTR_FEEDIN_SLOT,
@@ -516,6 +519,25 @@ def _register_services(hass: HomeAssistant) -> None:
             detail = result.feedin_error or "see logs for details"
             raise HomeAssistantError(f"Grid feed-in slot update failed: {detail}")
 
+    # ---------- Instant force charge (immediate, not staged) ----------
+
+    async def handle_set_force_charge(call: ServiceCall) -> None:
+        manager = _manager_for(hass, call)
+        enabled = call.data[ATTR_FORCE_CHARGE_ENABLED]
+        limit = call.data.get(ATTR_FORCE_CHARGE_LIMIT)
+        ok = await manager.set_force_charge(enabled, limit)
+        if not ok:
+            raise HomeAssistantError(
+                "Instant force charge update failed: see logs for details"
+            )
+        try:
+            entry_id = _resolve_entry_id(hass, call)
+            coordinator = hass.data[DOMAIN][entry_id].get("coordinator")
+            if coordinator:
+                await coordinator.async_request_refresh()
+        except Exception:  # noqa: BLE001 — refresh is best-effort here
+            _LOGGER.debug("Coordinator refresh after force charge failed", exc_info=True)
+
     # ---------- Maintenance ----------
 
     async def handle_force_reconnect(call: ServiceCall) -> None:
@@ -654,6 +676,16 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Optional(ATTR_FEEDIN_START): _time_schema,
             vol.Optional(ATTR_FEEDIN_END): _time_schema,
             vol.Optional(ATTR_FEEDIN_POWER): _feedin_power_schema,
+            **_entry_id_opt,
+        }),
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_FORCE_CHARGE, handle_set_force_charge,
+        schema=vol.Schema({
+            vol.Required(ATTR_FORCE_CHARGE_ENABLED): cv.boolean,
+            vol.Optional(ATTR_FORCE_CHARGE_LIMIT): vol.All(
+                vol.Coerce(float), vol.Range(min=0, max=100)
+            ),
             **_entry_id_opt,
         }),
     )

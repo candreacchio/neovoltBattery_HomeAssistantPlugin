@@ -188,3 +188,111 @@ class GridFeedInSettingsAPI:
             if attempt < max_retries - 1:
                 await asyncio.sleep(retry_delay)
         return False
+
+
+class ForceChargeAPI:
+    """Stateless transport for instant force charge (immediate, not staged).
+
+    Endpoints mirror the mobile app's sysSet calls. Verified against the
+    live cloud API on 2026-12-13: status returns a bare bool, limit a bare
+    number, and stopCharge accepts PUT {"id": host_id}. The start payload
+    builder is isolated in _start_payload so it can be corrected in one
+    place as the app's exact field set is confirmed.
+    """
+
+    STATUS_ENDPOINT = "api/iterate/sysSet/getForceChargeStatus?id="
+    LIMIT_ENDPOINT = "api/iterate/sysSet/getForceChargeLimit?id="
+    START_ENDPOINT = "api/iterate/sysSet/forceCharge"
+    STOP_ENDPOINT = "api/iterate/sysSet/stopCharge"
+
+    def __init__(self, api_client: "NeovoltClient") -> None:
+        self._client = api_client
+
+    def _host_id(self) -> str:
+        return getattr(self._client, "host_system_id", "") or ""
+
+    async def fetch_status(
+        self,
+        max_retries: int = DEFAULT_RETRIES,
+        retry_delay: float = DEFAULT_RETRY_DELAY,
+    ) -> Optional[bool]:
+        endpoint = f"{self.STATUS_ENDPOINT}{self._host_id()}"
+        for attempt in range(max_retries):
+            response = await _with_relogin(self._client, lambda: self._client._async_get(endpoint))
+            if response and response.get("code") == 200:
+                data = response.get("data")
+                return data if isinstance(data, bool) else None
+            if attempt < max_retries - 1:
+                await asyncio.sleep(retry_delay)
+        return None
+
+    async def fetch_limit(
+        self,
+        max_retries: int = DEFAULT_RETRIES,
+        retry_delay: float = DEFAULT_RETRY_DELAY,
+    ) -> Optional[float]:
+        endpoint = f"{self.LIMIT_ENDPOINT}{self._host_id()}"
+        for attempt in range(max_retries):
+            response = await _with_relogin(self._client, lambda: self._client._async_get(endpoint))
+            if response and response.get("code") == 200:
+                data = response.get("data")
+                if isinstance(data, bool) or data is None:
+                    return None
+                try:
+                    return float(data)
+                except (TypeError, ValueError):
+                    return None
+            if attempt < max_retries - 1:
+                await asyncio.sleep(retry_delay)
+        return None
+
+    @staticmethod
+    def _start_payload(host_id: str, limit: Optional[float]) -> Dict[str, Any]:
+        # Verified against the live cloud API (2026-12-13) and the mobile
+        # app's startForceCharge call: PUT {"id": host_id, "batUseCap": limit}.
+        # Integral limits are sent as ints (the app's 100.0 limit works as 100).
+        value: Any = limit
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return {"id": host_id, "batUseCap": value}
+
+    async def start(
+        self,
+        limit: Optional[float] = None,
+        max_retries: int = DEFAULT_RETRIES,
+        retry_delay: float = DEFAULT_RETRY_DELAY,
+    ) -> bool:
+        payload = self._start_payload(self._host_id(), limit)
+        for attempt in range(max_retries):
+            response = await _with_relogin(
+                self._client, lambda: self._client._async_put(self.START_ENDPOINT, payload)
+            )
+            if response and response.get("code") == 200:
+                return True
+            _LOGGER.debug(
+                "forceCharge attempt %d/%d returned: %s",
+                attempt + 1, max_retries, response,
+            )
+            if attempt < max_retries - 1:
+                await asyncio.sleep(retry_delay)
+        return False
+
+    async def stop(
+        self,
+        max_retries: int = DEFAULT_RETRIES,
+        retry_delay: float = DEFAULT_RETRY_DELAY,
+    ) -> bool:
+        payload = {"id": self._host_id()}
+        for attempt in range(max_retries):
+            response = await _with_relogin(
+                self._client, lambda: self._client._async_put(self.STOP_ENDPOINT, payload)
+            )
+            if response and response.get("code") == 200:
+                return True
+            _LOGGER.debug(
+                "stopCharge attempt %d/%d returned: %s",
+                attempt + 1, max_retries, response,
+            )
+            if attempt < max_retries - 1:
+                await asyncio.sleep(retry_delay)
+        return False

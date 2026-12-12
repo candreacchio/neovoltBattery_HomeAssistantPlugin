@@ -13,6 +13,7 @@ Requires Home Assistant **2024.11.0** or later.
 - **Battery control** — charge / discharge time windows, minimum SOC, charge cap,
   per-slot charge & discharge power, grid charging on/off, discharge time control on/off
 - **Grid Feed-in Control** — enable/disable, cutoff SOC, Time Period 1 start/end/power
+- **Instant force charge** — start/stop forced grid charging right now via a dedicated switch and the `bytewatt.set_force_charge` service (immediate, not staged; separate from the scheduled grid charging switch)
 - **Staged-edit workflow** — UI changes accumulate in a *pending* store and are
   pushed to the inverter in one shot via the **Submit Settings** button (mirrors
   the portal's Save button and avoids the API's rate-limit failures on rapid
@@ -56,7 +57,7 @@ Byte-Watt → ⋮ → Reconfigure.
 | Platform | Entities |
 |---|---|
 | `sensor` | 30+ sensors covering real-time power, today's energy, cumulative totals, environmental stats |
-| `switch` | Grid Charging Battery, Battery Discharge Time Control, Grid Feed-in Function |
+| `switch` | Grid Charging Battery, Battery Discharge Time Control, Grid Feed-in Function, Instant Force Charge |
 | `number` | Minimum SOC, Battery Charge Cap, Battery Charge Power, Battery Discharge Power, Grid Feed-in Cutoff SOC, Grid Feed-in Time1 Power |
 | `time`   | Charge Start/End, Discharge Start/End, Grid Feed-in Time1 Start/End |
 | `button` | **Submit Settings**, **Discard Pending Settings** |
@@ -95,6 +96,7 @@ and submit immediately (no Submit button press needed for services):
 - `bytewatt.set_discharge_start_time` / `set_discharge_time` — discharge window
 - `bytewatt.set_charge_start_time` / `set_charge_end_time` — charge window
 - `bytewatt.update_battery_settings` — set any combination in one call
+- `bytewatt.set_force_charge` — start/stop instant forced charging now (optional `limit_percent` SOC target)
 
 Grid Feed-in:
 

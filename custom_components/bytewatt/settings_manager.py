@@ -39,7 +39,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from .api.settings import BatterySettingsAPI, GridFeedInSettingsAPI
+from .api.settings import BatterySettingsAPI, ForceChargeAPI, GridFeedInSettingsAPI
 from .const import DEFAULT_CHARGE_POWER_W, signal_pending_changed
 from .models import ChargeSlot, CycleStrategy, GridFeedInSettings, GridFeedInSlot
 from .utilities.time_utils import sanitize_time_format
@@ -188,6 +188,8 @@ class SettingsManager:
         # Server cache
         self._battery_cache: Optional[CycleStrategy] = None
         self._feedin_cache: Optional[GridFeedInSettings] = None
+        self._force_charge_state: Optional[bool] = None
+        self._force_charge_limit: Optional[float] = None
 
         # Pending diff (cleared per-batch on successful submit)
         self._pending_battery: Dict[str, Any] = {}
@@ -218,6 +220,45 @@ class SettingsManager:
     @property
     def feedin_cache(self) -> Optional[GridFeedInSettings]:
         return self._feedin_cache
+
+    @property
+    def force_charge_state(self) -> Optional[bool]:
+        return self._force_charge_state
+
+    @property
+    def force_charge_limit(self) -> Optional[float]:
+        return self._force_charge_limit
+
+    async def refresh_force_charge_state(self) -> Optional[bool]:
+        """Fetch the instant force-charge state from the cloud API."""
+        status = await ForceChargeAPI(self._client).fetch_status(
+            max_retries=self._SINGLE_ATTEMPT
+        )
+        if status is not None:
+            self._force_charge_state = status
+        return self._force_charge_state
+
+    async def set_force_charge(
+        self, enabled: bool, limit: Optional[float] = None
+    ) -> bool:
+        """Start or stop instant force charging immediately (not staged)."""
+        api = ForceChargeAPI(self._client)
+        if enabled and limit is None:
+            limit = await api.fetch_limit(max_retries=self._SINGLE_ATTEMPT)
+            if limit is None:
+                limit = 100.0
+        ok = await api.start(limit) if enabled else await api.stop()
+        if ok:
+            self._force_charge_state = enabled
+            if limit is not None:
+                self._force_charge_limit = float(limit)
+        else:
+            _LOGGER.warning(
+                "Instant force charge %s failed (entry=%s)",
+                "start" if enabled else "stop",
+                self._entry_id,
+            )
+        return ok
 
     def has_pending(self) -> bool:
         return bool(
