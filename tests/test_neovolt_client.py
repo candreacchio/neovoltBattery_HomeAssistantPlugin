@@ -10,6 +10,10 @@ pytest.importorskip("aiohttp")
 
 try:
     from custom_components.bytewatt.api import neovolt_auth, neovolt_client
+    from custom_components.bytewatt.validation import (
+        daily_discharge_value,
+        is_plausible_realtime,
+    )
 except ModuleNotFoundError as exc:
     pytest.skip(f"Module not installed in this environment: {exc.name}", allow_module_level=True)
 
@@ -49,11 +53,50 @@ def test_battery_discharged_today_calculation_survives_partial_data():
     feed_in     = _stat_value(stats_data, "efeedIn")
     grid_import = _stat_value(stats_data, "einput")
     charged     = _stat_value(stats_data, "echarge")
-    # Should not raise.
+    # Should not raise; the derived fallback is clamped at zero (issue #39).
     total_gained = pv_today + grid_import
     total_used   = consumed + feed_in + charged
-    discharged = total_used - total_gained
-    assert discharged == 2 - 15  # 0+0+2 - (10+5)
+    discharged = daily_discharge_value(None, total_used - total_gained)
+    assert discharged == 0.0  # 0+0+2 - (10+5) = -13, clamped
+
+
+def test_plausible_realtime_accepts_normal_payload():
+    ok, reason = is_plausible_realtime(
+        {"soc": 50.0, "pbat": -100.0, "ppv": 500.0, "pload": 600.0, "pgrid": 0.0},
+        last_soc=49.0,
+    )
+    assert ok and reason is None
+
+
+def test_plausible_realtime_rejects_transient_zero_jump():
+    ok, reason = is_plausible_realtime(
+        {"soc": 0.0, "pbat": 0.0, "ppv": 0.0, "pload": 0.0, "pgrid": 0.0},
+        last_soc=100.0,
+    )
+    assert not ok
+    assert "SOC jump" in reason
+
+
+def test_plausible_realtime_rejects_invalid_soc():
+    assert not is_plausible_realtime({"soc": "unavailable"})[0]
+    assert not is_plausible_realtime({"soc": 101.0})[0]
+    assert not is_plausible_realtime({})[0]
+    assert not is_plausible_realtime({"soc": None})[0]
+
+
+def test_plausible_realtime_allows_zero_without_previous_soc():
+    ok, _reason = is_plausible_realtime(
+        {"soc": 0.0, "pbat": 0.0, "ppv": 0.0, "pload": 0.0, "pgrid": 0.0}
+    )
+    assert ok
+
+
+def test_daily_discharge_value_prefers_direct_and_clamps():
+    assert daily_discharge_value(5.9, -13.0) == 5.9
+    assert daily_discharge_value(None, -13.0) == 0.0
+    assert daily_discharge_value("bad", 2.5) == 2.5
+    assert daily_discharge_value(None, None) == 0.0
+    assert daily_discharge_value(-1.5, 3.0) == 0.0
 
 
 def test_encryption_known_vector():

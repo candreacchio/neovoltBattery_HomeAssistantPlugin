@@ -10,6 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .neovolt_auth import EncryptionError, encrypt_password
+from ..validation import daily_discharge_value, is_plausible_realtime
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +111,7 @@ class NeovoltClient:
         self.token: Optional[str] = None
         self.host_system_id = host_system_id   # systemId of the Host inverter
         self.host_sys_sn = host_sys_sn         # sysSn of the Host inverter
+        self._last_realtime_soc: Optional[float] = None
     
     async def async_login(self) -> bool:
         """Login to the Neovolt API using encrypted password."""
@@ -305,6 +307,18 @@ class NeovoltClient:
 
                     power_data = result.get("data", {}) or {}
                     _LOGGER.debug("Received battery power data: %s", power_data)
+                    plausible, reason = is_plausible_realtime(
+                        power_data, self._last_realtime_soc
+                    )
+                    if not plausible:
+                        _LOGGER.warning(
+                            "Rejecting implausible getLastPowerData payload: %s",
+                            reason,
+                        )
+                        raise ByteWattAPIError(
+                            f"Implausible getLastPowerData payload: {reason}"
+                        )
+                    self._last_realtime_soc = float(power_data["soc"])
                     battery_data.update(power_data)
             
             # Now get the energy statistics
@@ -404,7 +418,11 @@ class NeovoltClient:
                                     battery_data["Feed_In_Today"]         = today_data.get("eoutput")
                                     battery_data["Grid_Import_Today"]     = today_data.get("einput")
                                     battery_data["Battery_Charged_Today"] = today_data.get("echarge")
-                                    battery_data["Battery_Discharged_Today"] = today_data.get("edischarge")
+                                    direct_discharge = today_data.get("edischarge")
+                                    if direct_discharge is not None:
+                                        battery_data["Battery_Discharged_Today"] = (
+                                            daily_discharge_value(direct_discharge)
+                                        )
 
                                     self_consumption = today_data.get("eselfConsumption")
                                     if self_consumption is not None:
@@ -474,10 +492,17 @@ class NeovoltClient:
                                     battery_data["Grid_Import_Today"]     = grid_import
                                     battery_data["Battery_Charged_Today"] = charged
 
-                                    # Discharge = energy used minus energy gained.
+                                    # Discharge = energy used minus energy gained,
+                                    # clamped/rounded and only as a fallback when
+                                    # the direct edischarge value is unavailable.
                                     total_gained = pv_today + grid_import
                                     total_used   = consumed + feed_in + charged
-                                    battery_data["Battery_Discharged_Today"] = total_used - total_gained
+                                    battery_data["Battery_Discharged_Today"] = (
+                                        daily_discharge_value(
+                                            battery_data.get("Battery_Discharged_Today"),
+                                            total_used - total_gained,
+                                        )
+                                    )
                             elif today_stats_result.get("code") == 6069:
                                 _LOGGER.warning("Session expired (code 6069) during today's detailed stats fetch")
                                 if _retry_count < MAX_RELOGIN_RETRIES and await self.async_login():

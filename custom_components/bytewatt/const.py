@@ -99,6 +99,12 @@ ATTR_FEEDIN_START = "start_time"
 ATTR_FEEDIN_END = "end_time"
 ATTR_FEEDIN_POWER = "power_watts"
 
+# Instant force charge (immediate, not staged — calls the cloud
+# forceCharge/stopCharge endpoints directly)
+SERVICE_SET_FORCE_CHARGE = "set_force_charge"
+ATTR_FORCE_CHARGE_ENABLED = "enabled"
+ATTR_FORCE_CHARGE_LIMIT = "limit_percent"
+
 # Host inverter selection
 CONF_HOST_SYSTEM_ID = "host_system_id"
 CONF_HOST_SYS_SN = "host_sys_sn"

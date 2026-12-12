@@ -74,6 +74,8 @@ def apply_power_data(
     if entry is None or not isinstance(data, dict) or _float(data.get("soc")) is None:
         return False
     entry["power"] = {key: _float(data.get(key)) for key in POWER_KEYS}
+    raw_force = data.get("forceChargeMode")
+    entry["force_charge_mode"] = raw_force if isinstance(raw_force, bool) else None
     entry["power_updated"] = now
     return True
 
