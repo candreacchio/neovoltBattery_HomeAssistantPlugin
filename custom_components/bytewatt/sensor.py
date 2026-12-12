@@ -499,9 +499,15 @@ class ByteWattGridSensor(ByteWattSensor):
             icon,
             entity_category
         )
-        # Add state_class for energy sensors (kWh)
+        # Add state_class for energy sensors (kWh). Daily counters reset at
+        # midnight, so they are TOTAL (not TOTAL_INCREASING, which warns on
+        # any decrease, including floating-point noise).
         if unit == "kWh":
-            self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+            self._attr_state_class = (
+                SensorStateClass.TOTAL
+                if "today" in name.lower() or "today" in attribute.lower()
+                else SensorStateClass.TOTAL_INCREASING
+            )
 
     @property
     def native_value(self):
